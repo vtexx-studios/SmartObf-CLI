@@ -1,71 +1,66 @@
 # SmartObf-CLI
 
-\<p align="center">
-&#x20; \<b>A Smart File Obfuscation & Deobfuscation Tool\</b>\<br>
-&#x20; Developed by \<b>Vtexx-Studios\</b>
-\</p>
+### A Smart File Obfuscation & Deobfuscation Tool
 
-\<p align="center">
-&#x20; \<a href="[https://github.com/vtexx-studios/SmartObf-CLI/releases/latest](https://github.com/vtexx-studios/SmartObf-CLI/releases/latest)">
-&#x20;   \<img src="[https://img.shields.io/github/v/release/vtexx-studios/SmartObf-CLI?style=for-the-badge&color=blue](https://img.shields.io/github/v/release/vtexx-studios/SmartObf-CLI?style=for-the-badge\&color=blue)" alt="Latest Release">
-&#x20; \</a>
-&#x20; \<img src="[https://img.shields.io/badge/Python-3.x-blue?style=for-the-badge&logo=python](https://img.shields.io/badge/Python-3.x-blue?style=for-the-badge\&logo=python)" alt="Python">
-&#x20; \<img src="[https://img.shields.io/badge/Platform-Windows-lightgrey?style=for-the-badge&logo=windows](https://img.shields.io/badge/Platform-Windows-lightgrey?style=for-the-badge\&logo=windows)" alt="Platform">
-&#x20; \<img src="[https://img.shields.io/badge/License-MIT-green?style=for-the-badge](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)" alt="License">
-\</p>
+**Developed by Vtexx-Studios**
+
+[![Python](https://img.shields.io/badge/Python-3.x-blue?style=for-the-badge&logo=python)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows-blue?style=for-the-badge&logo=windows)](https://www.microsoft.com/windows)
+[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/vtexx-studios/SmartObf-CLI?style=for-the-badge)](https://github.com/vtexx-studios/SmartObf-CLI/releases)
 
 ---
 
-## Overview
+## About
 
-**SmartObf-CLI** is a Python-based command-line tool designed to obfuscate and restore files using automatic encoding and compression methods.
+SmartObf-CLI is a Python-based command-line tool for file obfuscation and deobfuscation.
 
-It supports binary and text files, optional password protection, batch processing, file verification and automatic output generation.
-
-## Screenshots
-
-\<p align="center">
-&#x20; \<img src="assets/screenshot.png" alt="SmartObf-CLI Screenshot" width="800">
-\</p>
+It is designed to process both text and binary files with automatic encoding, compression and file restoration.
 
 ## Features
 
-- Automatic obfuscation mode
-- Manual obfuscation and deobfuscation
-- Support for text and binary files
-- ZLIB compression and Base85 encoding
-- Optional password protection
-- Batch file processing
-- File integrity verification
-- Automatic output naming
-- Original files are never overwritten
-- Progress indicators
-- File information
+- Automatic Obfuscation
+- Advanced Obfuscation
+- File Deobfuscation
+- Binary and Text File Support
+- ZLIB Compression
+- Base85 Encoding
+- Optional Password Protection
+- Batch Processing
+- File Integrity Verification
+- Automatic Output Naming
+- Original File Preservation
+- Progress Indicator
+
+## Screenshots
+
+![SmartObf-CLI Screenshot](assets/screenshot.png)
 
 ## Download
 
-\<p align="center">
-&#x20; \<a href="[https://github.com/vtexx-studios/SmartObf-CLI/releases/latest](https://github.com/vtexx-studios/SmartObf-CLI/releases/latest)">
-&#x20;   \<img src="[https://img.shields.io/badge/DOWNLOAD-LATEST%20RELEASE-success?style=for-the-badge&logo=github](https://img.shields.io/badge/DOWNLOAD-LATEST%20RELEASE-success?style=for-the-badge\&logo=github)" alt="Download Latest Release">
-&#x20; \</a>
-\</p>
+[![Download Latest Release](https://img.shields.io/badge/Download-Latest%20Release-brightgreen?style=for-the-badge&logo=github)](https://github.com/vtexx-studios/SmartObf-CLI/releases/latest)
 
-Download the latest Windows executable from the **Releases** section.
+Download the latest version from the [Releases page](https://github.com/vtexx-studios/SmartObf-CLI/releases).
 
 ## Installation
 
-### Option 1 — Windows executable
+### Windows Executable
 
-1. Open the [Releases](https://github.com/vtexx-studios/SmartObf-CLI/releases) page.
+1. Go to the [Releases](https://github.com/vtexx-studios/SmartObf-CLI/releases) page.
 2. Download `SmartObf-CLI.exe`.
 3. Run the executable.
 
-### Option 2 — Run with Python
+### Python Installation
 
 Clone the repository:
 
 ```bash
 git clone https://github.com/vtexx-studios/SmartObf-CLI.git
+```
+
+Enter the project directory:
+
+```bash
 cd SmartObf-CLI
 ```
 
@@ -77,27 +72,27 @@ python SmartObf-CLI.py
 
 ## Usage
 
-1. Start SmartObf-CLI.
-2. Select an operation from the menu.
-3. Choose the file or files.
+1. Launch SmartObf-CLI.
+2. Select an operation.
+3. Choose your input file.
 4. Configure the available options.
-5. Wait for the operation to finish.
-6. Find the generated output in the selected location.
+5. Wait for the process to finish.
+6. Find your output file.
 
 ## Output Formats
 
-SmartObf-CLI supports two output naming styles:
+SmartObf-CLI supports two output naming formats:
 
 - `example_obf.dll`
 - `example.dll.smartobf`
 
-The original input file is preserved.
+Your original file is preserved.
 
-**Note:** Obfuscation packages a file's bytes. It does not turn an obfuscated DLL or EXE into a directly executable protected program. Restore the original file before using it.
+**Important:** Obfuscation packages file data. It does not make an obfuscated DLL or EXE directly executable. Deobfuscate it before using it.
 
-## Security Notice
+## Security
 
-Password protection is implemented using a custom construction and has not been independently audited. Do not rely on it to protect highly sensitive or valuable data.
+Optional password protection is experimental and uses a custom, unaudited construction. Do not use it as the sole protection for sensitive data.
 
 ## License
 
@@ -107,8 +102,8 @@ This project is licensed under the MIT License.
 
 **Vtexx-Studios**
 
-GitHub: [@vtexx-studios](https://github.com/vtexx-studios)
+[GitHub Profile](https://github.com/vtexx-studios)
 
 ---
 
-\<p align="center">   Made with Python by \<b>Vtexx-Studios\</b> \</p>
+*Made with Python by Vtexx-Studios.*
