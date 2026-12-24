@@ -1,5 +1,6 @@
 
 import os
+import re
 import sys
 import time
 import zlib
@@ -16,15 +17,22 @@ import getpass
 
 from tkinter import filedialog
 
+try:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+except ImportError:
+    AESGCM = None
+
 # =====================================================
-# SmartObf-CLI v1.0
+# SmartObf-CLI v1.1
 # Developed by Vtexx-Studios
 # =====================================================
 
-VERSION = "1.0"
-MAGIC = b"SMARTOBF-V1\x00"
+VERSION = "1.1"
+MAGIC = b"SMARTOBF-V1.1\x00"
+LEGACY_MAGIC = b"SMARTOBF-V1\x00"
 KDF_ITERATIONS = 310000
 MAX_HEADER = 1024 * 1024
+MAX_ORIGINAL_SIZE = 8 * 1024 * 1024 * 1024  # 8 GiB safety ceiling
 
 XOR_KEY = b"Vtexx-Studios-SmartObf"
 
@@ -50,12 +58,12 @@ def banner():
     clear()
 
     print(CYAN + BOLD + r"""
-   _____                      _    ____  ____
-  / ____|                    | |  / __ \|  _ \
- | (___  _ __ ___   __ _ _ __| |_| |  | | |_) |
-  \___ \| '_ ` _ \ / _` | '__| __| |  | |  _ <
-  ____) | | | | | | (_| | |  | |_| |__| | |_) |
- |_____/|_| |_| |_|\__,_|_|   \__|\____/|____/
+   _____                      _    ____  ____   _____
+  / ____|                    | |  / __ \|  _ \ |  ___|
+ | (___  _ __ ___   __ _ _ __| |_| |  | | |_) || |__
+  \___ \| '_ ` _ \ / _` | '__| __| |  | |  _ < |  __|
+  ____) | | | | | | (_| | |  | |_| |__| | |_) || |
+ |_____/|_| |_| |_|\__,_|_|   \__|\____/|____/ |_|  
 """ + RESET)
 
     print(MAGENTA + BOLD +
@@ -246,22 +254,58 @@ def sha256(data):
 
 
 # =====================================================
+# V1.1 STANDARD CRYPTOGRAPHY
+# =====================================================
+
+def derive_aes_key(password, salt, iterations=KDF_ITERATIONS):
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, iterations, dklen=32
+    )
+
+
+def encrypt_aes_gcm(data, password, metadata, associated_data):
+    if AESGCM is None:
+        raise RuntimeError(
+            "Password protection requires 'cryptography'. "
+            "Install it with: py -m pip install cryptography"
+        )
+    salt = bytes.fromhex(metadata["salt"])
+    nonce = bytes.fromhex(metadata["nonce"])
+    key = derive_aes_key(password, salt, metadata["kdf_iterations"])
+    return AESGCM(key).encrypt(nonce, data, associated_data)
+
+
+def decrypt_aes_gcm(ciphertext, password, metadata, associated_data):
+    if AESGCM is None:
+        raise RuntimeError(
+            "Password protection requires 'cryptography'. "
+            "Install it with: py -m pip install cryptography"
+        )
+    try:
+        salt = bytes.fromhex(metadata["salt"])
+        nonce = bytes.fromhex(metadata["nonce"])
+        iterations = metadata["kdf_iterations"]
+        if len(salt) != 16 or len(nonce) != 12:
+            raise ValueError
+        if not isinstance(iterations, int) or not 100000 <= iterations <= 2000000:
+            raise ValueError
+        key = derive_aes_key(password, salt, iterations)
+        return AESGCM(key).decrypt(nonce, ciphertext, associated_data)
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Invalid cryptographic metadata.")
+    except Exception:
+        raise ValueError("Wrong password or corrupted file.")
+
+
+# =====================================================
 # AUTOMATIC LAYER SELECTION
 # =====================================================
 
 def transform_data(data, password=None):
-    """
-    Auto mode:
-    1. Compress only if useful.
-    2. Encrypt if password is supplied.
-    3. Otherwise use Base85 encoding.
-    """
-
+    """Compress when useful, then encrypt with AES-GCM or encode with Base85."""
     layers = []
     payload = data
-
     compressed = zlib.compress(data, 9)
-
     if len(compressed) < len(data) * 0.95:
         payload = compressed
         layers.append("zlib")
@@ -276,23 +320,23 @@ def transform_data(data, password=None):
     }
 
     if password:
-        salt = secrets.token_bytes(16)
-        nonce = secrets.token_bytes(16)
-
-        enc_key, mac_key = derive_keys(password, salt)
-
-        payload = xor_stream(payload, enc_key, nonce)
-
-        metadata["salt"] = salt.hex()
-        metadata["nonce"] = nonce.hex()
-        metadata["kdf_iterations"] = KDF_ITERATIONS
-        metadata["layers"].append("hmac-stream-v1")
-
+        if AESGCM is None:
+            raise RuntimeError(
+                "Password protection requires 'cryptography'. "
+                "Install it with: py -m pip install cryptography"
+            )
+        metadata.update({
+            "salt": secrets.token_bytes(16).hex(),
+            "nonce": secrets.token_bytes(12).hex(),
+            "kdf_iterations": KDF_ITERATIONS,
+            "cipher": "AES-256-GCM"
+        })
+        metadata["layers"].append("aes-256-gcm")
     else:
         payload = base64.b85encode(payload)
         metadata["layers"].append("base85")
 
-    return payload, metadata, mac_key if password else None
+    return payload, metadata, None
 
 
 # =====================================================
@@ -300,40 +344,18 @@ def transform_data(data, password=None):
 # =====================================================
 
 def create_package(data, original_name, password=None):
-
-    payload, metadata, mac_key = transform_data(
-        data,
-        password
-    )
-
+    payload, metadata, _ = transform_data(data, password)
     metadata["original_name"] = os.path.basename(original_name)
-
     header = json.dumps(
-        metadata,
-        separators=(",", ":"),
-        ensure_ascii=True
+        metadata, separators=(",", ":"), ensure_ascii=True
     ).encode("utf-8")
-
     if len(header) > MAX_HEADER:
         raise ValueError("Metadata header is too large.")
 
-    package = (
-        MAGIC
-        + struct.pack(">I", len(header))
-        + header
-        + payload
-    )
-
+    header_prefix = MAGIC + struct.pack(">I", len(header)) + header
     if password:
-        tag = hmac.new(
-            mac_key,
-            package,
-            hashlib.sha256
-        ).digest()
-
-        package += tag
-
-    return package
+        payload = encrypt_aes_gcm(payload, password, metadata, header_prefix)
+    return header_prefix + payload
 
 
 # =====================================================
@@ -341,47 +363,59 @@ def create_package(data, original_name, password=None):
 # =====================================================
 
 def read_package(package):
+    if package.startswith(MAGIC):
+        magic, expected_version = MAGIC, "1.1"
+    elif package.startswith(LEGACY_MAGIC):
+        magic, expected_version = LEGACY_MAGIC, "1.0"
+    else:
+        raise ValueError("Not a valid SmartObf package.")
 
-    if not package.startswith(MAGIC):
-        raise ValueError("Not a valid SmartObf v2 file.")
-
-    offset = len(MAGIC)
-
+    offset = len(magic)
     if len(package) < offset + 4:
         raise ValueError("Incomplete package.")
-
-    header_size = struct.unpack(
-        ">I",
-        package[offset:offset + 4]
-    )[0]
-
+    header_size = struct.unpack(">I", package[offset:offset + 4])[0]
     if header_size <= 0 or header_size > MAX_HEADER:
         raise ValueError("Invalid metadata size.")
 
     header_start = offset + 4
     payload_start = header_start + header_size
-
     if len(package) < payload_start:
         raise ValueError("Incomplete metadata.")
-
-    header_bytes = package[header_start:payload_start]
-
     try:
-        metadata = json.loads(header_bytes.decode("utf-8"))
+        metadata = json.loads(package[header_start:payload_start].decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise ValueError("Invalid metadata.")
 
-    if metadata.get("version") != VERSION:
-        raise ValueError("Unsupported SmartObf version.")
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid metadata structure.")
+    if metadata.get("version") != expected_version:
+        raise ValueError("Package version/header mismatch.")
 
-    if not isinstance(metadata.get("layers"), list):
+    layers = metadata.get("layers")
+    if not isinstance(layers, list) or not all(isinstance(x, str) for x in layers):
         raise ValueError("Invalid layer configuration.")
-
-    if not isinstance(metadata.get("original_size"), int):
+    allowed_layers = {"zlib", "base85", "aes-256-gcm", "hmac-stream-v1"}
+    if len(layers) != len(set(layers)) or any(x not in allowed_layers for x in layers):
+        raise ValueError("Unsupported or duplicate transformation layer.")
+    if type(metadata.get("original_size")) is not int:
         raise ValueError("Invalid original size.")
+    if not 0 <= metadata["original_size"] <= MAX_ORIGINAL_SIZE:
+        raise ValueError("Original file size is outside the supported safety limit.")
+    if not isinstance(metadata.get("encrypted"), bool):
+        raise ValueError("Invalid encryption metadata.")
+    if not isinstance(metadata.get("original_name"), str):
+        raise ValueError("Invalid original filename metadata.")
+    digest = metadata.get("sha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid SHA-256 metadata.")
 
-    if metadata["original_size"] < 0:
-        raise ValueError("Invalid original size.")
+    encrypted = metadata["encrypted"]
+    if encrypted:
+        expected_layer = "aes-256-gcm" if expected_version == "1.1" else "hmac-stream-v1"
+        if expected_layer not in layers or "base85" in layers:
+            raise ValueError("Inconsistent encryption layers.")
+    elif "aes-256-gcm" in layers or "hmac-stream-v1" in layers or "base85" not in layers:
+        raise ValueError("Inconsistent unencrypted layers.")
 
     return metadata, package[:payload_start], package[payload_start:]
 
@@ -391,85 +425,74 @@ def read_package(package):
 # =====================================================
 
 def decode_package(package, password=None):
-
     metadata, signed_header, payload = read_package(package)
-
-    encrypted = metadata.get("encrypted")
-
-    if not isinstance(encrypted, bool):
-        raise ValueError("Invalid encryption metadata.")
-
     layers = metadata["layers"]
+    encrypted = metadata["encrypted"]
 
     if encrypted:
-
         if not password:
             raise ValueError("Password required.")
 
-        if len(payload) < 32:
-            raise ValueError("Missing authentication tag.")
+        if metadata["version"] == "1.1":
+            if "aes-256-gcm" not in layers:
+                raise ValueError("Missing AES-GCM encryption layer.")
+            payload = decrypt_aes_gcm(payload, password, metadata, signed_header)
+        else:
+            # Legacy v1.0 compatibility.
+            if len(payload) < 32:
+                raise ValueError("Missing authentication tag.")
+            try:
+                salt = bytes.fromhex(metadata["salt"])
+                nonce = bytes.fromhex(metadata["nonce"])
+                iterations = metadata["kdf_iterations"]
+            except (KeyError, ValueError, TypeError):
+                raise ValueError("Invalid cryptographic metadata.")
+            if len(salt) != 16 or len(nonce) != 16 or iterations != KDF_ITERATIONS:
+                raise ValueError("Invalid cryptographic parameters.")
+            if "hmac-stream-v1" not in layers:
+                raise ValueError("Missing legacy encryption layer.")
+            enc_key, mac_key = derive_keys(password, salt)
+            ciphertext, received_tag = payload[:-32], payload[-32:]
+            expected_tag = hmac.new(
+                mac_key, signed_header + ciphertext, hashlib.sha256
+            ).digest()
+            if not hmac.compare_digest(received_tag, expected_tag):
+                raise ValueError("Wrong password or corrupted file.")
+            payload = xor_stream(ciphertext, enc_key, nonce)
+    elif password:
+        print(YELLOW + "[!] This package has no password." + RESET)
 
-        try:
-            salt = bytes.fromhex(metadata["salt"])
-            nonce = bytes.fromhex(metadata["nonce"])
-            iterations = metadata["kdf_iterations"]
-        except (KeyError, ValueError, TypeError):
-            raise ValueError("Invalid cryptographic metadata.")
-
-        if len(salt) != 16 or len(nonce) != 16:
-            raise ValueError("Invalid cryptographic parameters.")
-
-        if iterations != KDF_ITERATIONS:
-            raise ValueError("Unsupported KDF parameters.")
-
-        if "hmac-stream-v1" not in layers:
-            raise ValueError("Missing encryption layer.")
-
-        enc_key, mac_key = derive_keys(password, salt)
-
-        ciphertext = payload[:-32]
-        received_tag = payload[-32:]
-
-        expected_tag = hmac.new(
-            mac_key,
-            signed_header + ciphertext,
-            hashlib.sha256
-        ).digest()
-
-        if not hmac.compare_digest(
-            received_tag,
-            expected_tag
-        ):
-            raise ValueError("Wrong password or corrupted file.")
-
-        payload = xor_stream(ciphertext, enc_key, nonce)
-
-    else:
-        if password:
-            print(YELLOW + "[!] This package has no password." + RESET)
-
-    # Reverse transformations in reverse order.
     for layer in reversed(layers):
-
-        if layer == "hmac-stream-v1":
+        if layer in ("aes-256-gcm", "hmac-stream-v1"):
             continue
-
         elif layer == "base85":
-            payload = base64.b85decode(payload)
-
+            try:
+                payload = base64.b85decode(payload)
+            except Exception:
+                raise ValueError("Invalid Base85 data.")
         elif layer == "zlib":
-            payload = zlib.decompress(payload)
-
+            try:
+                # Never allow compressed input to expand beyond the declared
+                # original size (plus one byte to detect an overrun).
+                expected_size = metadata["original_size"]
+                decompressor = zlib.decompressobj()
+                expanded = decompressor.decompress(payload, expected_size + 1)
+                if len(expanded) > expected_size:
+                    raise ValueError("Compressed data exceeds the declared original size.")
+                if decompressor.unconsumed_tail:
+                    raise ValueError("Compressed data exceeds the declared original size.")
+                if not decompressor.eof or decompressor.unused_data:
+                    raise ValueError("Compressed data is incomplete or contains trailing data.")
+                payload = expanded
+            except zlib.error:
+                raise ValueError("Compressed data is corrupted.")
         else:
             raise ValueError("Unknown transformation layer.")
 
-    # Exact byte-level integrity verification.
     if len(payload) != metadata["original_size"]:
         raise ValueError("Original file size mismatch.")
-
     if sha256(payload) != metadata["sha256"]:
         raise ValueError("SHA-256 verification failed.")
-
     return payload, metadata
 
 
@@ -522,6 +545,23 @@ def ask_output_mode(default="both"):
     }.get(choice, default)
 
 
+def read_file_with_progress(path, chunk_size=1024 * 1024):
+    total = os.path.getsize(path)
+    chunks = []
+    read_total = 0
+    with open(path, "rb") as file:
+        while True:
+            chunk = file.read(chunk_size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            read_total += len(chunk)
+            progress(100 if total == 0 else int(read_total * 100 / total), "Reading source")
+    if total == 0:
+        progress(100, "Reading empty source")
+    return b"".join(chunks)
+
+
 # =====================================================
 # OBFUSCATION
 # =====================================================
@@ -554,10 +594,7 @@ def obfuscate_file(path, password=None, mode="both"):
 
     print(CYAN + f"\n[+] Processing: {path}" + RESET)
 
-    with open(path, "rb") as file:
-        original = file.read()
-
-    progress(15, "Reading source")
+    original = read_file_with_progress(path)
 
     package = create_package(
         original,
@@ -623,9 +660,8 @@ def deobfuscate_file(path):
 
     progress(75, "Verifying SHA-256")
 
-    original_name = os.path.basename(
-        metadata["original_name"]
-    )
+    stored_name = metadata.get("original_name", "")
+    original_name = os.path.basename(stored_name.replace("\\", "/"))
 
     if not original_name or original_name in (".", ".."):
         original_name = "restored_file.bin"
@@ -692,6 +728,14 @@ def verify_file(path):
     print(f"[+] Password protection: {metadata['encrypted']}" + RESET)
 
 
+def file_sha256(path, chunk_size=1024 * 1024):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(chunk_size), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 # =====================================================
 # FILE INFORMATION
 # =====================================================
@@ -704,7 +748,7 @@ def file_information(path):
     with open(path, "rb") as file:
         sample = file.read(4096)
 
-    is_package = sample.startswith(MAGIC)
+    is_package = sample.startswith(MAGIC) or sample.startswith(LEGACY_MAGIC)
 
     print(CYAN + "\n========== FILE INFORMATION ==========" + RESET)
     print(WHITE + f"Name: {os.path.basename(path)}")
@@ -721,8 +765,7 @@ def file_information(path):
         print(f"Layers: {', '.join(metadata['layers'])}")
 
     else:
-        print(f"SHA-256: {hashlib.sha256(sample).hexdigest()}")
-        print(YELLOW + "Displayed hash is for the first 4096 bytes." + RESET)
+        print(f"SHA-256: {file_sha256(path)}")
 
     print(WHITE + "=" * 40 + RESET)
 
@@ -910,6 +953,59 @@ def verification_mode():
 
 
 # =====================================================
+# WINDOWS DRAG-AND-DROP / ARGUMENT HANDLING
+# =====================================================
+
+def process_dropped_files(paths):
+    """Process files passed by Windows drag-and-drop onto the EXE."""
+    valid = []
+    for item in paths:
+        path = os.path.abspath(os.path.expandvars(os.path.expanduser(item.strip('"'))))
+        if os.path.isfile(path):
+            valid.append(path)
+        else:
+            print(YELLOW + f"[!] Skipped missing file: {path}" + RESET)
+
+    if not valid:
+        print(RED + "No valid files were supplied." + RESET)
+        return
+
+    print(CYAN + f"\n[+] Received {len(valid)} file(s) by drag-and-drop." + RESET)
+    print("[1] Obfuscate")
+    print("[2] Deobfuscate")
+    print("[3] Verify package")
+    print("[4] File information")
+    action = input(YELLOW + "Select action: " + RESET).strip()
+
+    password = ask_password() if action == "1" else None
+    mode = ask_output_mode() if action == "1" else "both"
+
+    succeeded = failed = 0
+    for index, path in enumerate(valid, 1):
+        print(MAGENTA + f"\n========== FILE {index}/{len(valid)} ==========" + RESET)
+        try:
+            if action == "1":
+                obfuscate_file(path, password, mode)
+            elif action == "2":
+                deobfuscate_file(path)
+            elif action == "3":
+                verify_file(path)
+            elif action == "4":
+                file_information(path)
+            else:
+                print(RED + "Invalid action; no files were processed." + RESET)
+                return
+            succeeded += 1
+        except Exception as error:
+            failed += 1
+            print(RED + f"[-] {path}: {error}" + RESET)
+
+    print(CYAN + "\n========== DRAG-AND-DROP REPORT ==========" + RESET)
+    print(GREEN + f"Successful: {succeeded}" + RESET)
+    print(RED + f"Failed: {failed}" + RESET)
+
+
+# =====================================================
 # MAIN MENU
 # =====================================================
 
@@ -928,6 +1024,7 @@ def menu():
         print(GREEN + " [5] " + WHITE + "File Information")
         print(GREEN + " [6] " + WHITE + "Batch Processing")
         print(GREEN + " [7] " + WHITE + "Settings")
+        print(GREEN + " [8] " + WHITE + "Drag-and-drop help")
         print(RED + " [0] " + WHITE + "Exit")
 
         print(CYAN + "\n" + "=" * 55 + RESET)
@@ -965,15 +1062,21 @@ def menu():
             elif choice == "6":
                 batch_processing()
 
+            elif choice == "8":
+                print(YELLOW + "Drag one or more files onto SmartObf-CLI.exe." + RESET)
+
             elif choice == "7":
 
                 print(CYAN + "\n========== SETTINGS ==========" + RESET)
                 print("Version: " + VERSION)
+                print("Package formats: v1.1 + legacy v1.0 restore")
+                print("Password cipher: AES-256-GCM (v1.1)")
                 print("Layer selection: AUTO")
                 print("Output formats: BOTH")
                 print("Batch processing: ENABLED")
                 print("Original protection: ENABLED")
-                print("External libraries: NONE")
+                print("External libraries: cryptography (password mode)")
+                print("Note: DLL/EXE outputs are data packages, not directly runnable binaries.")
 
             else:
                 print(RED + "\n[-] Invalid selection." + RESET)
@@ -995,9 +1098,14 @@ def menu():
 if __name__ == "__main__":
 
     os.system("")
+    if os.name == "nt":
+        os.system("title SmartObf-CLI v1.1 | Vtexx-Studios")
 
     try:
-        menu()
+        if len(sys.argv) > 1:
+            process_dropped_files(sys.argv[1:])
+        else:
+            menu()
 
     except KeyboardInterrupt:
         print(RED + "\n\n[!] Application interrupted." + RESET)
@@ -1006,4 +1114,6 @@ if __name__ == "__main__":
         print(RED + f"\n[FATAL ERROR] {error}" + RESET)
 
     finally:
-        print(CYAN + "\nSmartObf-CLI | Vtexx-Studios" + RESET)
+        print(CYAN + "\nSmartObf-CLI v1.1 | Vtexx-Studios" + RESET)
+        if len(sys.argv) > 1 and os.name == "nt":
+            input("Press ENTER to close...")
