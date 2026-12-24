@@ -15,7 +15,7 @@
 
 SmartObf-CLI is a Python-based command-line tool for file obfuscation and deobfuscation.
 
-It is designed to process both text and binary files with automatic encoding, compression and file restoration.
+It supports text and binary files, with automatic compression, encoding, optional password protection, and file integrity verification.
 
 ## Features
 
@@ -26,11 +26,14 @@ It is designed to process both text and binary files with automatic encoding, co
 - ZLIB Compression
 - Base85 Encoding
 - Optional Password Protection
+- AES-256-GCM Authenticated Encryption (v1.1)
+- PBKDF2-HMAC-SHA256 Key Derivation
 - Batch Processing
 - File Integrity Verification
 - Automatic Output Naming
 - Original File Preservation
 - Progress Indicator
+- Legacy v1.0 Package Restoration
 
 ## Screenshots
 
@@ -46,11 +49,15 @@ Download the latest version from the [Releases page](https://github.com/vtexx-st
 
 ### Windows Executable
 
-1. Go to the [Releases](https://github.com/vtexx-studios/SmartObf-CLI/releases) page.
+1. Visit the [Releases](https://github.com/vtexx-studios/SmartObf-CLI/releases) page.
 2. Download `SmartObf-CLI.exe`.
 3. Run the executable.
 
 ### Python Installation
+
+**Requirements:**
+- Python 3.10 or newer
+- Dependencies listed in `requirements.txt`
 
 Clone the repository:
 
@@ -64,10 +71,16 @@ Enter the project directory:
 cd SmartObf-CLI
 ```
 
+Install dependencies:
+
+```bash
+py -m pip install -r requirements.txt
+```
+
 Run the program:
 
 ```bash
-python SmartObf-CLI.py
+py SmartObf-CLI.py
 ```
 
 ## Usage
@@ -88,21 +101,29 @@ SmartObf-CLI supports two output naming formats:
 
 Your original file is preserved.
 
-**Important:** Obfuscation packages file data. It does not make an obfuscated DLL or EXE directly executable. Deobfuscate it before using it.
+**Important:** SmartObf-CLI creates data packages. It does not directly obfuscate or modify executable code, and packaged DLL or EXE files are not directly runnable. Restore the original file before using it.
 
 ## Security
 
-Optional password protection is experimental and uses a custom, unaudited construction. Do not use it as the sole protection for sensitive data.
+SmartObf-CLI v1.1 uses AES-256-GCM authenticated encryption for password-protected packages, with PBKDF2-HMAC-SHA256 for key derivation.
+
+Each package uses a randomly generated salt and nonce. Authentication helps detect unauthorized changes to encrypted package data.
+
+Legacy v1.0 packages use an older custom protection method and are supported for backward compatibility. This legacy method should not be considered secure for protecting sensitive information.
+
+Although v1.1 uses established cryptographic primitives, the application itself has not undergone an independent security audit. Keep backups of important files and use strong passwords.
 
 ## License
 
-This project is licensed under the MIT License.
+This project is licensed under the MIT License. See the `LICENSE` file for details.
 
 ## Developer
 
 **Vtexx-Studios**
 
 [GitHub Profile](https://github.com/vtexx-studios)
+
+[SmartObf-CLI Repository](https://github.com/vtexx-studios/SmartObf-CLI)
 
 ---
 
